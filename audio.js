@@ -77,7 +77,6 @@
       const tick = () => playNotes(melody, 0.18, { duration: 0.14, volume: 0.10, type: "sawtooth" });
       tick(); musicTimer = setInterval(tick, 1450);
     } else if (mood === "victory") {
-      stopMusic();
       playNotes([261.63, 329.63, 392.0, 523.25, 659.25, 783.99], 0.17, { duration: 0.42, volume: 0.16, type: "triangle" });
       setTimeout(() => playNotes([392.0, 523.25, 659.25, 783.99], 0.16, { duration: 0.48, volume: 0.13, type: "sine" }), 850);
     }
@@ -102,22 +101,52 @@
 
   window.GemQuestAudio = { ensureAudio, startMusic, sfx };
 
-  function unlock() {
-    ensureAudio();
-    if (document.getElementById("hud")?.textContent.includes("FINAL BATTLE") && currentMood !== "boss") startMusic("boss");
+  const hud = document.getElementById("hud");
+  let previousGems = null;
+  let previousHearts = null;
+  let previousQueenHealth = null;
+
+  function readCount(text, expression) {
+    const match = text.match(expression);
+    return match ? Number(match[1]) : null;
   }
 
-  window.addEventListener("pointerdown", unlock, { passive: true });
-  window.addEventListener("keydown", unlock);
+  function handleHudChange() {
+    const text = hud?.textContent || "";
+    const queenHealth = readCount(text, /Queen:\s*(\d+)\/\d+/);
+    const gems = readCount(text, /Gems:\s*(\d+)\/3/);
+    const heartsMatch = text.match(/Hearts:\s*((?:♥\s*)*)/);
+    const hearts = heartsMatch ? (heartsMatch[1].match(/♥/g) || []).length : null;
 
-  const hud = document.getElementById("hud");
+    if (text.includes("FINAL BATTLE")) startMusic("boss");
+    else if (queenHealth === 0) startMusic("victory");
+    else if (/Stage \d\/3/.test(text)) startMusic("explore");
+
+    if (gems !== null && previousGems !== null && gems > previousGems) sfx("gem");
+    if (hearts !== null && previousHearts !== null && hearts < previousHearts) sfx("hurt");
+    if (queenHealth !== null && previousQueenHealth !== null && queenHealth < previousQueenHealth) sfx("bossHit");
+
+    if (gems !== null) previousGems = gems;
+    if (hearts !== null) previousHearts = hearts;
+    if (queenHealth !== null) previousQueenHealth = queenHealth;
+  }
+
   if (hud) {
     startMusic("title");
-    new MutationObserver(() => {
-      const text = hud.textContent || "";
-      if (text.includes("FINAL BATTLE")) startMusic("boss");
-      else if (/Queen:\s*0\//.test(text)) startMusic("victory");
-      else if (/Stage \d\/3/.test(text)) startMusic("explore");
-    }).observe(hud, { childList: true, characterData: true, subtree: true });
+    new MutationObserver(handleHudChange).observe(hud, { childList: true, characterData: true, subtree: true });
   }
+
+  window.addEventListener("pointerdown", ensureAudio, { passive: true });
+  window.addEventListener("keydown", event => {
+    ensureAudio();
+    const text = hud?.textContent || "";
+    const inGameplay = text.includes("FINAL BATTLE") || /Stage \d\/3/.test(text);
+    if (!inGameplay) {
+      if ((event.key === "Enter" || event.key === " ") && currentMood === "victory") startMusic("title");
+      return;
+    }
+
+    if (["ArrowUp", "w", "W", " "].includes(event.key)) sfx("jump");
+    else if (event.key === "x" || event.key === "X") sfx("attack");
+  });
 })();
