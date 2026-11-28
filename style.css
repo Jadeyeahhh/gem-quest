@@ -1,22 +1,58 @@
 * { box-sizing: border-box; }
+html { min-height: 100%; background: #5a8cff; }
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  place-content: center;
-  gap: 8px;
-  overflow: hidden;
+  place-items: center;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   background: linear-gradient(135deg, #5a8cff, #b66cff);
   font-family: "Trebuchet MS", sans-serif;
   color: white;
+  overscroll-behavior: none;
 }
+.game-shell { width: min(960px, 100%); display: grid; justify-items: center; gap: 8px; }
 canvas {
-  width: min(960px, 96vw);
+  display: block;
+  width: 100%;
   height: auto;
-  border: 5px solid white;
-  border-radius: 18px;
+  border: 4px solid white;
+  border-radius: 14px;
   box-shadow: 0 16px 40px #2d1d7366;
   background: #87ceeb;
+  touch-action: manipulation;
 }
-#hud, #instructions { text-align: center; font-weight: bold; }
+#hud, #instructions { width: 100%; text-align: center; font-weight: bold; }
+#hud { min-height: 1.4em; font-size: clamp(13px, 2.4vw, 18px); }
 #instructions { font-size: 14px; }
+#touch-controls { display: none; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 2px 4px max(4px, env(safe-area-inset-bottom)); touch-action: none; user-select: none; -webkit-user-select: none; }
+.move-controls, .action-controls { display: flex; align-items: center; gap: clamp(10px, 3vw, 20px); }
+.touch-button {
+  width: clamp(58px, 16vw, 82px);
+  height: clamp(58px, 16vw, 82px);
+  border: 2px solid #ffffffdd;
+  border-radius: 50%;
+  color: white;
+  background: #32256acc;
+  box-shadow: 0 4px 0 #211544;
+  font: bold clamp(17px, 4vw, 23px) "Trebuchet MS", sans-serif;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.jump-button, .attack-button { width: clamp(70px, 19vw, 92px); font-size: clamp(12px, 3vw, 16px); }
+.attack-button { background: #b94362e8; }
+.touch-button.is-pressed { transform: translateY(3px); box-shadow: 0 1px 0 #211544; filter: brightness(1.25); }
+@media (pointer: coarse), (max-width: 700px) {
+  body { align-content: center; }
+  .game-shell { gap: 6px; }
+  #touch-controls { display: flex; }
+  #instructions { font-size: 12px; }
+  canvas { border-width: 3px; border-radius: 10px; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  body { padding-top: 4px; padding-bottom: 4px; }
+  .game-shell { width: min(100%, calc((100dvh - 140px) * 1.7778)); gap: 3px; }
+  #touch-controls { padding-top: 0; padding-bottom: 0; }
+  .touch-button { width: 54px; height: 54px; }
+}
