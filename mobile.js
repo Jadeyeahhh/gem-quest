@@ -1,7 +1,6 @@
 (() => {
   const controls = document.getElementById("touch-controls");
-  const canvas = document.getElementById("game");
-  if (!controls || !canvas) return;
+  if (!controls) return;
 
   function sendKey(type, key) {
     window.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
@@ -29,9 +28,4 @@
     button.addEventListener("lostpointercapture", release);
     button.addEventListener("contextmenu", (event) => event.preventDefault());
   }
-
-  // On phones, tapping the title screen starts the game; Enter is ignored during play.
-  canvas.addEventListener("pointerup", () => {
-    if (window.matchMedia("(pointer: coarse)").matches) sendKey("keydown", "Enter");
-  });
 })();
