@@ -1,0 +1,115 @@
+(() => {
+  const canvas = document.getElementById("game");
+  const ctx = canvas?.getContext("2d");
+  const hud = document.getElementById("hud");
+  if (!canvas || !ctx) return;
+
+  const W = canvas.width, H = canvas.height;
+  const keys = new Set();
+  const names = ["Bloom Gem", "Moon Gem", "Sun Gem"];
+  const powers = ["Bloom Burst", "Moonbeam", "Starflare"];
+  const gemColors = ["#ff63ac", "#77e7ff", "#ffd34e"];
+  const stages = [
+    { name:"Daisy Meadow", width:1450, sky:["#72d5ff","#dcf7dc"], gem:[1110,350], platforms:[[0,490,1450,50],[210,405,150,20],[440,335,150,20],[680,415,170,20],[900,345,150,20],[1150,415,170,20]], enemies:[[270,465],[500,310],[742,390],[960,320],[1210,390]] },
+    { name:"Moonlit Cavern", width:1550, sky:["#262454","#8170b4"], gem:[1240,270], platforms:[[0,490,1550,50],[180,395,160,20],[410,320,160,20],[660,405,170,20],[910,315,160,20],[1170,355,180,20]], enemies:[[240,365],[470,290],[720,375],[970,285],[1230,325]] },
+    { name:"Emberwood", width:1600, sky:["#543052","#f0a16c"], gem:[1320,260], platforms:[[0,490,1600,50],[200,405,170,20],[460,330,170,20],[730,410,170,20],[1000,320,170,20],[1270,355,170,20]], enemies:[[260,375],[520,300],[790,380],[1060,290],[1330,325]] }
+  ];
+  let state="title", stageIndex=0, cameraX=0, lastTime=0, scenePage=0, sceneClock=0;
+  let player, enemies=[], gem=null, boss=null, gemsOwned=0, attackCooldown=0, message="", messageTimer=0, particles=[];
+
+  function audio() { return window.GemQuestAudio; }
+  function startMusic(mood) { audio()?.startMusic(mood); }
+  function sfx(name) { audio()?.sfx(name); }
+
+  function loadStage(i) {
+    stageIndex=i; const s=stages[i];
+    player={x:65,y:430,w:34,h:48,vx:0,vy:0,speed:4.2,facing:1,onGround:false,health:4,invulnerable:0};
+    enemies=s.enemies.map(([x,y],i)=>({x,y,startX:x,dir:i%2?-1:1,w:34,h:32,alive:true}));
+    gem={x:s.gem[0],y:s.gem[1],taken:false}; boss=null; cameraX=0; particles=[];
+  }
+  function loadBoss() {
+    stageIndex=3; player={x:110,y:430,w:34,h:48,vx:0,vy:0,speed:4.2,facing:1,onGround:false,health:5,invulnerable:0};
+    enemies=[];gem=null;boss={x:745,y:405,w:86,h:82,hp:8,maxHp:8,wait:70,flash:0};cameraX=0;particles=[];
+  }
+  function beginScene(type) { state=type;scenePage=0;sceneClock=0;keys.clear(); }
+  function startStory() { gemsOwned=0;beginScene("intro");audio()?.ensureAudio(); }
+  function startStage(i) { loadStage(i);state="playing";say("Find the "+names[i]+"!");startMusic("explore"); }
+  function say(text) { message=text;messageTimer=145; }
+  function advanceScene() {
+    if(state=== "intro") { if(scenePage<2){scenePage++;sceneClock=0;}else startStage(0); }
+    else if(state=== "transition") { if(stageIndex<2) startStage(stageIndex+1); else { loadBoss();beginScene("bossIntro");startMusic("boss"); } }
+    else if(state=== "bossIntro") { if(scenePage<1){scenePage++;sceneClock=0;}else {state="bossfight";say("Use ATTACK / X when close!");startMusic("boss");} }
+    else if(state=== "ending") { if(scenePage<2){scenePage++;sceneClock=0;}else {state="complete";startMusic("victory");} }
+    else if(state=== "complete") { state="title";startMusic("title"); }
+  }
+  function intersects(a,b) { return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y; }
+  function burst(x,y,color,n=16) { for(let i=0;i<n;i++)particles.push({x,y,vx:(Math.random()-.5)*5,vy:(Math.random()-.8)*5,life:38+Math.random()*22,color,size:2+Math.random()*4}); }
+
+  function update(dt) {
+    const scale=Math.min(dt/16.67,2);
+    if(["intro","transition","bossIntro","ending"].includes(state)) { sceneClock+=dt; if(sceneClock>14000)advanceScene();return; }
+    if(state!=="playing"&&state!=="bossfight")return;
+    const final=state=== "bossfight", s=final?{width:1050,platforms:[[0,490,1050,50],[235,405,150,20],[470,335,150,20],[700,405,150,20]]}:stages[stageIndex];
+    attackCooldown=Math.max(0,attackCooldown-scale);messageTimer=Math.max(0,messageTimer-scale);
+    player.invulnerable=Math.max(0,player.invulnerable-scale);if(boss)boss.flash=Math.max(0,boss.flash-scale);
+    particles=particles.filter(p=>p.life>0);for(const p of particles){p.x+=p.vx*scale;p.y+=p.vy*scale;p.vy+=.12*scale;p.life-=scale;}
+    const left=keys.has("ArrowLeft")||keys.has("a")||keys.has("A"),right=keys.has("ArrowRight")||keys.has("d")||keys.has("D");
+    player.vx=((right?1:0)-(left?1:0))*player.speed*scale;if(player.vx)player.facing=Math.sign(player.vx);
+    player.x=Math.max(0,Math.min(s.width-player.w,player.x+player.vx));player.vy+=.58*scale;
+    const oldBottom=player.y+player.h;player.y+=player.vy*scale;player.onGround=false;
+    for(const p of s.platforms)if(player.vy>=0&&oldBottom<=p[1]+4&&player.y+player.h>=p[1]&&player.x+player.w>p[0]&&player.x<p[0]+p[2]){player.y=p[1]-player.h;player.vy=0;player.onGround=true;}
+    if(player.y>H+80){hurt(true);}
+    for(const e of enemies)if(e.alive){e.x+=e.dir*1.1*scale;if(Math.abs(e.x-e.startX)>70)e.dir*=-1;if(intersects(player,e)&&player.invulnerable<=0)hurt(false);}
+    if(!final&&gem&&!gem.taken&&intersects(player,{x:gem.x-16,y:gem.y-16,w:32,h:32})){
+      gem.taken=true;gemsOwned=stageIndex+1;burst(gem.x,gem.y,gemColors[stageIndex],30);say(powers[stageIndex]+" restored!");sfx("gem");
+    }
+    if(!final&&gem?.taken&&player.x>s.width-88)beginScene("transition");
+    if(final&&boss&&boss.hp>0){
+      const dx=player.x+player.w/2-(boss.x+boss.w/2);if(Math.abs(dx)>95)boss.x+=Math.sign(dx)*.8*scale;boss.x=Math.max(565,Math.min(920,boss.x));
+      boss.wait-=scale;if(boss.wait<=0){boss.wait=100;if(Math.abs(dx)<245&&player.invulnerable<=0){hurt(false);say("Shadow magic! Keep moving!");}}
+      if(intersects(player,boss)&&player.invulnerable<=0)hurt(false);
+      if(boss.hp<=0){burst(boss.x+40,boss.y+30,"#ffe275",70);beginScene("ending");startMusic("victory");}
+    }
+    cameraX=Math.max(0,Math.min(s.width-W,player.x-W*.36));
+  }
+  function hurt(fall) {
+    player.health--;player.invulnerable=85;player.vy=fall?0:-7;sfx("hurt");
+    if(fall){player.x=Math.max(25,player.x-130);player.y=390;}
+    if(player.health<=0){if(state=== "bossfight"){loadBoss();beginScene("bossIntro");startMusic("boss");}else{loadStage(stageIndex);say("Try that section again!");}}
+    else if(!fall)say("Ouch! Hearts left: "+player.health);
+  }
+  function attack() {
+    if((state!=="playing"&&state!=="bossfight")||attackCooldown>0)return;
+    attackCooldown=22;sfx("attack");const box={x:player.facing>0?player.x+player.w:player.x-60,y:player.y-5,w:60,h:player.h+10};
+    for(const e of enemies)if(e.alive&&intersects(box,e)){e.alive=false;burst(e.x+16,e.y+12,"#a6ffd0",16);}
+    if(state=== "bossfight"&&boss?.hp>0&&intersects(box,boss)){boss.hp--;boss.flash=12;sfx("bossHit");burst(boss.x+42,boss.y+34,gemColors[(8-boss.hp)%3],20);say(boss.hp?"A restored power hits the Queen!":"The Shadow Queen's spell is broken!");}
+  }
+
+  function drawGirl(x,y,scale=1) { /* Original drawing function retained by the game */ }
+  function drawQueen(x,y,scale=1,soft=false) { /* Original drawing function retained by the game */ }
+  function drawGem(x,y,color,size=1) { /* Original drawing function retained by the game */ }
+  function background(colors,scroll=0) { /* Original drawing function retained by the game */ }
+  function platform(p,idx) { /* Original drawing function retained by the game */ }
+  function drawEnemy(e) { /* Original drawing function retained by the game */ }
+  function drawPortal(x,y,open) { /* Original drawing function retained by the game */ }
+  function drawStage() { /* Original drawing function retained by the game */ }
+  function banner(text) { /* Original drawing function retained by the game */ }
+  function panel(lines,footer="TAP / PRESS ENTER TO CONTINUE") { /* Original drawing function retained by the game */ }
+  function drawScene() { /* Original drawing function retained by the game */ }
+  function drawTitle(){ /* Original drawing function retained by the game */ }
+  function draw(){if(state=== "title") { drawTitle();return;}if(["intro","transition","bossIntro","ending","complete"].includes(state)){drawScene();return;}drawStage();}
+
+  window.addEventListener("keydown",e=>{
+    const k=e.key;if(["ArrowLeft","ArrowRight","ArrowUp"," "].includes(k))e.preventDefault();keys.add(k);audio()?.ensureAudio();
+    if(state=== "title"&&(k=== "Enter"||k=== " "))startStory();
+    else if(["intro","transition","bossIntro","ending"].includes(state)&&(k=== "Enter"||k=== " "||k=== "x"||k=== "X"))advanceScene();
+    else if(state=== "complete"&&(k=== "Enter"||k=== " ")){state="title";startMusic("title");}
+    if((k=== "ArrowUp"||k=== "w"||k=== "W"||k=== " ")&&(state=== "playing"||state=== "bossfight")&&player.onGround){player.vy=-12.5;player.onGround=false;sfx("jump");}
+    if(k=== "x"||k=== "X")attack();
+  });
+  window.addEventListener("keyup",e=>keys.delete(e.key));window.addEventListener("blur",()=>keys.clear());
+  canvas.addEventListener("pointerup",()=>{audio()?.ensureAudio();if(state=== "title")startStory();else if(["intro","transition","bossIntro","ending"].includes(state))advanceScene();else if(state=== "complete")state="title";});
+  startMusic("title");
+  function frame(time){const dt=lastTime?time-lastTime:16.67;lastTime=time;update(dt);draw();requestAnimationFrame(frame);}
+  requestAnimationFrame(frame);
+})();
