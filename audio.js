@@ -3,8 +3,21 @@
   let context = null;
   let master = null;
   let musicGain = null;
+  let sfxGain = null;
   let musicTimer = null;
   let currentMood = null;
+  const volumeStorageKey = "gem-quest-audio-settings";
+  let volumes = { music: 0.22, sfx: 1 };
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(volumeStorageKey) || "null");
+    if (saved && Number.isFinite(saved.music) && Number.isFinite(saved.sfx)) {
+      volumes = {
+        music: Math.max(0, Math.min(1, saved.music)),
+        sfx: Math.max(0, Math.min(1, saved.sfx))
+      };
+    }
+  } catch (_) {}
 
   function ensureAudio() {
     if (context) {
@@ -19,8 +32,27 @@
     master.gain.value = 0.38;
     master.connect(context.destination);
     musicGain = context.createGain();
-    musicGain.gain.value = 0.22;
+    musicGain.gain.value = volumes.music;
     musicGain.connect(master);
+    sfxGain = context.createGain();
+    sfxGain.gain.value = volumes.sfx;
+    sfxGain.connect(master);
+  }
+
+  function getVolumes() {
+    return { ...volumes };
+  }
+
+  function setVolumes(next) {
+    const clamp = value => Math.max(0, Math.min(1, Number(value) || 0));
+    volumes = { music: clamp(next.music), sfx: clamp(next.sfx) };
+    ensureAudio();
+    if (context) {
+      musicGain.gain.setTargetAtTime(volumes.music, context.currentTime, 0.02);
+      sfxGain.gain.setTargetAtTime(volumes.sfx, context.currentTime, 0.02);
+    }
+    try { localStorage.setItem(volumeStorageKey, JSON.stringify(volumes)); } catch (_) {}
+    return getVolumes();
   }
 
   function tone(frequency, start, duration, options = {}) {
@@ -41,7 +73,7 @@
     gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + start + duration);
 
     oscillator.connect(gain);
-    gain.connect(options.music ? musicGain : master);
+    gain.connect(options.music ? musicGain : sfxGain);
     oscillator.start(context.currentTime + start);
     oscillator.stop(context.currentTime + start + duration + 0.03);
   }
@@ -99,18 +131,24 @@
     }
   }
 
-  window.GemQuestAudio = { ensureAudio, startMusic, sfx };
+  window.GemQuestAudio = { ensureAudio, startMusic, sfx, getVolumes, setVolumes };
+
+  function unlock() {
+    ensureAudio();
+    if (document.getElementById("hud")?.textContent.includes("FINAL BATTLE") && currentMood !== "boss") startMusic("boss");
+  }
+
+  window.addEventListener("pointerdown", unlock, { passive: true });
+  window.addEventListener("keydown", unlock);
 
   const hud = document.getElementById("hud");
   let previousGems = null;
   let previousHearts = null;
   let previousQueenHealth = null;
-
   function readCount(text, expression) {
     const match = text.match(expression);
     return match ? Number(match[1]) : null;
   }
-
   function handleHudChange() {
     const text = hud?.textContent || "";
     const queenHealth = readCount(text, /Queen:\s*(\d+)\/\d+/);
@@ -121,32 +159,15 @@
     if (text.includes("FINAL BATTLE")) startMusic("boss");
     else if (queenHealth === 0) startMusic("victory");
     else if (/Stage \d\/3/.test(text)) startMusic("explore");
-
     if (gems !== null && previousGems !== null && gems > previousGems) sfx("gem");
     if (hearts !== null && previousHearts !== null && hearts < previousHearts) sfx("hurt");
     if (queenHealth !== null && previousQueenHealth !== null && queenHealth < previousQueenHealth) sfx("bossHit");
-
     if (gems !== null) previousGems = gems;
     if (hearts !== null) previousHearts = hearts;
     if (queenHealth !== null) previousQueenHealth = queenHealth;
   }
-
   if (hud) {
     startMusic("title");
     new MutationObserver(handleHudChange).observe(hud, { childList: true, characterData: true, subtree: true });
   }
-
-  window.addEventListener("pointerdown", ensureAudio, { passive: true });
-  window.addEventListener("keydown", event => {
-    ensureAudio();
-    const text = hud?.textContent || "";
-    const inGameplay = text.includes("FINAL BATTLE") || /Stage \d\/3/.test(text);
-    if (!inGameplay) {
-      if ((event.key === "Enter" || event.key === " ") && currentMood === "victory") startMusic("title");
-      return;
-    }
-
-    if (["ArrowUp", "w", "W", " "].includes(event.key)) sfx("jump");
-    else if (event.key === "x" || event.key === "X") sfx("attack");
-  });
 })();
